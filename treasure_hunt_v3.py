@@ -350,126 +350,159 @@ class UI:
 # 主控制器
 # ══════════════════════════════════════════════════════════
 class Game:
-    MDL='treasure_v3.pkl'
+    MDL = 'treasure_v3.pkl'
 
     def __init__(self):
-        # 删除旧模型，强制重新训练
         if os.path.exists(self.MDL):
-            os.remove(self.MDL); print("[提示] 已删除旧模型，重新训练")
-        self.env=TreasureHuntEnv()
-        self.agent=QLAgent()
-        self.ui=UI()
-        self.ep=0; self.trained=False; self.mode='training'; self.state=None
-        self.paused=False
+            os.remove(self.MDL)
+            print("[提示] 已删除旧模型，重新训练")
+
+        self.env = TreasureHuntEnv()
+        self.agent = QLAgent()
+        self.ui = UI()
+
+        self.ep = 0
+        self.trained = False
+        self.mode = 'training'
+        self.state = None
+        self.paused = False
 
     def events(self):
         for ev in pygame.event.get():
-            if ev.type==pygame.QUIT: return False
-            if ev.type==pygame.KEYDOWN:
-                if ev.key==pygame.K_ESCAPE: return False
-                elif ev.key==pygame.K_SPACE:
-                    if self.mode=='playing': self.paused=not self.paused
-                elif ev.key==pygame.K_r:
-                    if self.mode=='playing':
-                        self.state=self.env.reset(); self.agent.reset_lc()
-                elif ev.key==pygame.K_s: self.agent.save(self.MDL)
-                elif ev.key==pygame.K_l:
+            if ev.type == pygame.QUIT:
+                return False
+
+            if ev.type == pygame.KEYDOWN:
+                if ev.key == pygame.K_ESCAPE:
+                    return False
+
+                elif ev.key == pygame.K_SPACE:
+                    if self.mode == 'playing':
+                        self.paused = not self.paused
+
+                elif ev.key == pygame.K_r:
+                    if self.mode == 'playing':
+                        self.state = self.env.reset()
+                        self.agent.reset_lc()
+
+                elif ev.key == pygame.K_s:
+                    self.agent.save(self.MDL)
+
+                elif ev.key == pygame.K_l:
                     if self.agent.load(self.MDL):
-                        self.trained=True; self.agent.epsilon=EPS_MIN
+                        self.trained = True
                         self._play()
+
         return True
 
     def _play(self):
-        self.mode='playing'; self.state=self.env.reset(); self.agent.reset_lc()
+        self.mode = 'playing'
+        self.state = self.env.reset()
+        self.agent.reset_lc()
 
     def train_step(self):
         for _ in range(10):
-            if self.ep>=MAX_EP:
-                self.trained=True; self.agent.epsilon=EPS_MIN
-                self.agent.save(self.MDL); self._play(); return
-            s=self.env.reset(); self.agent.reset_lc()
+
+            if self.ep >= MAX_EP:
+                self.trained = True
+                self.agent.epsilon = EPS_MIN
+                self.agent.save(self.MDL)
+                self._play()
+                return
+
+            s = self.env.reset()
+            self.agent.reset_lc()
+
             while not self.env.done:
-                a=self.agent.act(s,train=True)
-                ns,r,done,_=self.env.step(a)
-                self.agent.update(s,a,r,ns,done); s=ns
+                a = self.agent.act(s, train=True)
+                ns, r, done, _ = self.env.step(a)
+                self.agent.update(s, a, r, ns, done)
+                s = ns
+
             self.agent.ep_rewards.append(self.env.total_reward)
             self.agent.ep_steps.append(self.env.steps)
-            self.agent.decay(); self.agent.n_ep+=1; self.ep+=1
+            self.agent.decay()
+            self.agent.n_ep += 1
+            self.ep += 1
 
+    # ⭐⭐⭐ 修改后的 play_step ⭐⭐⭐
     def play_step(self):
-        if self.paused: return
+
+        if self.paused:
+            return
+
+        # 播放时保留少量探索
+        self.agent.epsilon = 0.1
+
         if self.env.done:
             time.sleep(0.5)
-            self.state=self.env.reset(); self.agent.reset_lc(); return
-        a=self.agent.act(self.state,train=False)
-        ns,r,done,info=self.env.step(a)
-        ev=info.get('event','')
-        if ev=='treasure':  print(f"  ★ 宝藏 +{R_TREASURE}")
-        elif 'exit' in ev:  print(f"  🏁 出口! 总奖励={self.env.total_reward:.1f}")
-        elif ev=='trap':    print(f"  ✗ 陷阱")
-        elif ev=='timeout': print(f"  ⏰ 超时")
-        self.state=ns
+            self.state = self.env.reset()
+            self.agent.reset_lc()
+            return
+
+        # 使用 train=True 启用 epsilon-greedy
+        a = self.agent.act(self.state, train=True)
+
+        ns, r, done, info = self.env.step(a)
+
+        ev = info.get('event', '')
+        if ev == 'treasure':
+            print(f"  ★ 宝藏 +{R_TREASURE}")
+        elif 'exit' in ev:
+            print(f"  🏁 出口! 总奖励={self.env.total_reward:.1f}")
+        elif ev == 'trap':
+            print(f"  ✗ 陷阱")
+        elif ev == 'timeout':
+            print(f"  ⏰ 超时")
+
+        self.state = ns
 
     def run(self):
-        print("="*50)
+
+        print("=" * 50)
         print("  Q-Learning 寻宝 v3  CDS524")
         print("  自动开始训练 800 回合，请稍候…")
         print("  训练完成后自动开始播放")
-        print("="*50)
-        self.env.reset(); running=True
+        print("=" * 50)
+
+        self.env.reset()
+        running = True
+
         while running:
-            running=self.events()
-            if   self.mode=='training': self.train_step()
-            elif self.mode=='playing':
-                self.play_step(); self.ui.clk.tick(5)
+            running = self.events()
+
+            if self.mode == 'training':
+                self.train_step()
+
+            elif self.mode == 'playing':
+                self.play_step()
+                self.ui.clk.tick(5)
 
             self.ui.scr.fill(DBLUE)
             self.ui.draw_grid(self.env)
-            pm=self.mode if self.mode!='idle' else('trained' if self.trained else 'idle')
-            self.ui.draw_panel(self.env,self.agent,self.ep,pm)
 
-            if self.mode=='training':
-                self.ui.draw_bar(self.ep,MAX_EP)
-                self.ui.overlay(f"训练中… {self.ep}/{MAX_EP}",ORANGE)
-            elif self.env.done and self.mode=='playing':
-                ok=self.env.total_reward>0
+            pm = self.mode if self.mode != 'idle' else ('trained' if self.trained else 'idle')
+            self.ui.draw_panel(self.env, self.agent, self.ep, pm)
+
+            if self.mode == 'training':
+                self.ui.draw_bar(self.ep, MAX_EP)
+                self.ui.overlay(f"训练中… {self.ep}/{MAX_EP}", ORANGE)
+
+            elif self.env.done and self.mode == 'playing':
+                ok = self.env.total_reward > 0
                 self.ui.overlay("成功！🏆" if ok else "游戏结束",
                                 GREEN if ok else RED)
+
             elif self.paused:
-                self.ui.overlay("暂停 — SPACE继续",CYAN)
+                self.ui.overlay("暂停 — SPACE继续", CYAN)
 
             pygame.display.flip()
-            if self.mode!='playing': self.ui.clk.tick(30)
+
+            if self.mode != 'playing':
+                self.ui.clk.tick(30)
 
         pygame.quit()
         self.plot()
-
-    def plot(self):
-        if len(self.agent.ep_rewards)<10: return
-        fig,ax=plt.subplots(2,2,figsize=(12,8))
-        fig.suptitle('Q-Learning训练结果 v3',fontsize=13,fontweight='bold')
-        ep=range(len(self.agent.ep_rewards))
-        w=min(50,max(2,len(self.agent.ep_rewards)//10))
-        for i,(data,title,c) in enumerate([
-            (self.agent.ep_rewards,'回合奖励','steelblue'),
-            (self.agent.ep_steps, '每回合步数','seagreen')]):
-            a=ax[0][i]
-            a.plot(ep,data,alpha=0.25,color=c,label='原始')
-            ma=np.convolve(data,np.ones(w)/w,'valid')
-            a.plot(range(w-1,len(ep)),ma,color='red',lw=2,label=f'{w}回合均值')
-            a.set_title(title); a.legend(); a.grid(alpha=0.3)
-        a=ax[1][0]
-        a.plot(self.agent.ep_hist,color='darkorange',lw=2)
-        a.fill_between(range(len(self.agent.ep_hist)),
-                       self.agent.ep_hist,alpha=0.25,color='orange')
-        a.set_title('探索率ε衰减'); a.grid(alpha=0.3)
-        a=ax[1][1]
-        cum=np.cumsum([1 if r>0 else 0 for r in self.agent.ep_rewards])
-        a.plot(ep,cum,color='purple',lw=2)
-        a.set_title('累计成功次数'); a.grid(alpha=0.3)
-        plt.tight_layout()
-        plt.savefig('results_v3.png',dpi=150,bbox_inches='tight')
-        print("[图表] 已保存 → results_v3.png"); plt.show()
 
 
 if __name__=='__main__':
